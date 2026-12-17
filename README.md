@@ -31,8 +31,11 @@ python -m venv .venv
 # Linux / macOS
 source .venv/bin/activate
 
-pip install -r requirements.txt
+pip install -r requirements.txt        # para ejecutar
+pip install -r requirements-dev.txt    # para ejecutar y correr los tests
 ```
+
+Las versiones están fijadas con `==` para que la instalación sea reproducible. Todas son versiones publicadas en PyPI; cada pin tiene su link en `requirements.txt`. El workflow de CI instala esos archivos desde cero en cada push, así que un pin inexistente rompería el build.
 
 ## Variables de entorno
 
@@ -71,6 +74,24 @@ python main.py --demo-errores
 ```
 
 Esta opción crea un cliente con una API key falsa. Tanto `generate()` como `stream()` devuelven un error controlado y el programa sigue corriendo.
+
+## Tests
+
+```bash
+pytest -v
+```
+
+Los tests no usan la red ni API keys. El objeto del SDK se reemplaza por uno falso (`SimpleNamespace` + `AsyncMock`) y los errores se construyen con las clases de excepción reales de `openai` y `anthropic`. Corren en unos 2 segundos.
+
+| Archivo | Qué verifica |
+|---|---|
+| `tests/test_schemas.py` | Validaciones de Pydantic: roles permitidos, contenido no vacío, temperatura entre 0 y 2, `max_tokens` > 0 |
+| `tests/test_fabrica.py` | `Settings` lee el entorno y oculta las keys; `AsyncLLMManager` resuelve el proveedor desde `LLM_PROVIDER`, pasa modelo, reintentos y timeout, y lanza `ValueError` si falta la key o el proveedor no existe |
+| `tests/test_contrato.py` | La base es abstracta; los tres clientes la heredan, `generate()` es corrutina y `stream()` es generador asíncrono; el flujo completo con `MockClient` |
+| `tests/test_cliente_openai.py` | Parámetros enviados al SDK, texto de respuesta, streaming (ignora chunks vacíos) y traducción de cada error (red, timeout, 429, 401, 5xx) en `generate()` y en `stream()`, incluido un stream cortado a mitad |
+| `tests/test_cliente_anthropic.py` | Lo mismo para Anthropic, más: el `system` va aparte, no se envía `temperature` y solo se toman los bloques de texto |
+
+El workflow [.github/workflows/tests.yml](.github/workflows/tests.yml) corre la suite en GitHub Actions con Python 3.12 en cada push.
 
 ## Decisiones de diseño
 
